@@ -1,0 +1,379 @@
+:root {
+  --ink: #ece8e1;
+  --ink-soft: #b9b2a8;
+  --copper: #d98a5b;
+  --line: rgb(236 232 225 / 0.18);
+  --gutter: clamp(20px, 6vw, 4.5rem);
+  --rise: clamp(28px, 8vh, 5.5rem);
+  color-scheme: dark;
+  /* One type size up to 1440 x 900. Then it grows with the screen, to 1.9 times at 3840 x 2160. */
+  font-size: clamp(1rem, min(0.583vw + 0.475rem, 1.11vh + 0.375rem), 2rem);
+}
+
+/* The small viewport: text spacing holds still when a phone hides its toolbar. */
+@supports (height: 1svh) {
+  :root {
+    --rise: clamp(28px, 8svh, 5.5rem);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
+  color: var(--ink);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Menus: a plain gradient scrim. No live blur, so tall phones stay smooth. */
+.screen {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(env(safe-area-inset-top) + 24px) calc(env(safe-area-inset-right) + var(--gutter))
+    calc(env(safe-area-inset-bottom) + var(--rise)) calc(env(safe-area-inset-left) + var(--gutter));
+  background: linear-gradient(to top, rgb(0 0 0 / 0.92), rgb(0 0 0 / 0.74) 50%, rgb(0 0 0 / 0) 88%);
+}
+
+/* A wide screen has room beside the text, so the shade opens there like an aperture and shows the Moon. */
+@media (min-width: 1000px) and (min-height: 621px) {
+  .screen {
+    background:
+      linear-gradient(to top, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0) 45%),
+      radial-gradient(ellipse 78% 112% at 8% 100%, rgb(0 0 0 / 0.9), rgb(0 0 0 / 0.82) 45%, rgb(0 0 0 / 0.4) 74%, rgb(0 0 0 / 0));
+  }
+}
+
+#pause {
+  animation: arrive 240ms ease-out;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The auto margin sets the text low, and lets tall text scroll from its first line. */
+.panel {
+  width: 100%;
+  max-width: 34rem;
+  margin-top: auto;
+  overflow-wrap: break-word;
+}
+
+.series {
+  margin: 0 0 0.5rem;
+  color: var(--copper);
+  font-size: 1.0625rem;
+  font-style: italic;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 1.6rem + 4.4vw, 5rem);
+}
+
+h2 {
+  font-size: clamp(2rem, 1.5rem + 2vw, 3rem);
+}
+
+.premise {
+  margin: 1rem 0 0;
+  max-width: 28ch;
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3125rem);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.panel button {
+  min-height: max(48px, 3rem);
+  padding: 0.7rem 1.6rem;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--ink);
+  color: #0b0a09;
+  font-size: 1.0625rem;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+/* Only for a real pointer. On touch, a hover color stays on after the tap. */
+@media (hover: hover) {
+  .panel button:hover:not(:disabled) {
+    background: #fff;
+    border-color: #fff;
+  }
+
+  .panel button.quiet:hover:not(:disabled) {
+    background: rgb(0 0 0 / 0.55);
+    border-color: var(--ink);
+  }
+}
+
+.panel button:active:not(:disabled) {
+  background: var(--ink-soft);
+  border-color: var(--ink-soft);
+}
+
+.panel button.quiet {
+  background: rgb(0 0 0 / 0.3);
+  color: var(--ink);
+  border-color: rgb(236 232 225 / 0.45);
+}
+
+.panel button:disabled {
+  background: transparent;
+  color: var(--ink-soft);
+  border-color: rgb(236 232 225 / 0.3);
+  cursor: default;
+}
+
+/* A black band inside a copper ring reads on the scrim, the button and sunlit ground. */
+button:focus-visible {
+  outline: max(3px, 0.1875rem) solid var(--copper);
+  outline-offset: max(3px, 0.1875rem);
+  box-shadow: 0 0 0 max(3px, 0.1875rem) #000;
+}
+
+#enter {
+  margin-top: clamp(1.25rem, 3vh, 2rem);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.75rem;
+}
+
+.keys {
+  margin: 1.1rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.keys-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .keys-mouse {
+    display: none;
+  }
+  .keys-touch {
+    display: block;
+  }
+}
+
+/* The native radio stays for keyboards and screen readers. The words show the choice. */
+.quality {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 1.25rem;
+  margin-top: 1rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.quality label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  cursor: pointer;
+}
+
+.quality input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.quality input:checked + span {
+  color: var(--ink);
+  text-decoration: underline max(2px, 0.125rem) var(--copper);
+  text-underline-offset: 0.4em;
+}
+
+.quality input:focus-visible + span {
+  outline: max(3px, 0.1875rem) solid var(--copper);
+  outline-offset: 0.375rem;
+}
+
+.quality label:has(input:disabled) {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .quality label:hover input:not(:disabled) + span {
+    color: var(--ink);
+  }
+}
+
+.error {
+  margin: 1.1rem 0 0;
+  color: #ffb49a;
+  line-height: 1.45;
+}
+
+/* Touch devices only. It paints nothing unless a keyboard focuses it. */
+#corner-pause {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: calc(env(safe-area-inset-right) + 64px);
+  height: calc(env(safe-area-inset-top) + 64px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: manipulation;
+}
+
+#corner-pause:focus-visible {
+  outline-offset: -10px;
+  background: rgb(0 0 0 / 0.6);
+  box-shadow: none;
+}
+
+#touch-hint {
+  position: fixed;
+  inset: auto 0 calc(env(safe-area-inset-bottom) + 18vh);
+  display: flex;
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-style: italic;
+  pointer-events: none;
+  animation: hint 4.2s ease forwards;
+}
+
+#touch-hint span {
+  flex: 1;
+  text-align: center;
+}
+
+@keyframes hint {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  18%,
+  62% {
+    opacity: 0.75;
+  }
+}
+
+/* A short fade that covers a restart. */
+#veil {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms ease;
+}
+
+#veil.on {
+  opacity: 1;
+}
+
+/* The text covers most of a small phone, so the scrim covers it too. */
+@media (max-width: 480px), (max-height: 620px) {
+  .screen {
+    background: linear-gradient(to top, rgb(0 0 0 / 0.92), rgb(0 0 0 / 0.76) 72%, rgb(0 0 0 / 0.3));
+  }
+}
+
+/* A narrow phone: one column of full-width buttons, and both quality choices on one line. */
+@media (max-width: 480px) {
+  .actions {
+    flex-direction: column;
+  }
+  .quality {
+    column-gap: 0.85rem;
+  }
+}
+
+/* Short landscape phones. */
+@media (max-height: 460px) {
+  .screen {
+    padding-top: calc(env(safe-area-inset-top) + 18px);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 18px);
+  }
+  h1 {
+    font-size: 2.25rem;
+  }
+  .premise {
+    margin-top: 0.6rem;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #veil,
+  .panel button {
+    transition: none;
+  }
+  #pause {
+    animation: none;
+  }
+}

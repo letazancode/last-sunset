@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Pinch zoom stays available on the menus. The canvas blocks it with touch-action. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Stand on the Moon and watch Earth cover the Sun." />
+    <title>Elsewhere — The Last Sunset</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body data-mode="loading">
+    <canvas id="view" tabindex="-1" role="application" aria-label="A crater rim on the Moon. Earth slowly covers the Sun."></canvas>
+
+    <div id="entry" class="screen" role="dialog" aria-modal="true" aria-labelledby="entry-title" aria-describedby="entry-premise">
+      <div class="panel">
+        <p class="series">Elsewhere</p>
+        <h1 id="entry-title">The Last Sunset</h1>
+        <p id="entry-premise" class="premise">You are on the Moon, and Earth is about to cover the Sun.</p>
+        <button id="enter" type="button" disabled>Loading</button>
+        <p class="keys keys-mouse">WASD to walk. Mouse to look. Hold right-click to focus. Esc to pause.</p>
+        <p class="keys keys-touch">Left thumb drags to walk. Right thumb drags to look. Tap the top-right corner to pause.</p>
+        <div class="quality" role="radiogroup" aria-labelledby="entry-quality">
+          <span id="entry-quality">Quality</span>
+          <label><input type="radio" name="entry-quality" value="max" disabled /><span>Maximum (Native)</span></label>
+          <label><input type="radio" name="entry-quality" value="adaptive" disabled /><span>Adaptive</span></label>
+        </div>
+        <p id="entry-error" class="error" role="alert" hidden></p>
+      </div>
+    </div>
+
+    <div id="pause" class="screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="panel">
+        <h2 id="pause-title">Paused</h2>
+        <div class="actions">
+          <button id="resume" type="button">Resume</button>
+          <button id="replay-eclipse" type="button" class="quiet">Watch Eclipse Again</button>
+          <button id="restart" type="button" class="quiet">Restart</button>
+        </div>
+        <div class="quality" role="radiogroup" aria-labelledby="pause-quality">
+          <span id="pause-quality">Quality</span>
+          <label><input type="radio" name="pause-quality" value="max" disabled /><span>Maximum (Native)</span></label>
+          <label><input type="radio" name="pause-quality" value="adaptive" disabled /><span>Adaptive</span></label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unseen during play. A tap in the top-right corner, or keyboard focus, reaches it. -->
+    <button id="corner-pause" type="button" aria-label="Pause" hidden></button>
+    <p id="touch-hint" aria-hidden="true" hidden><span>Walk</span><span>Look</span></p>
+    <div id="veil" aria-hidden="true"></div>
+
+    <noscript>This scene needs JavaScript.</noscript>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
