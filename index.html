@@ -14,18 +14,18 @@
   <body data-mode="loading">
     <canvas id="view" tabindex="-1" role="application" aria-label="A crater rim on the Moon. Earth slowly covers the Sun."></canvas>
 
-    <div id="entry" class="screen" role="dialog" aria-modal="true" aria-labelledby="entry-title" aria-describedby="entry-premise">
+    <div id="entry" class="screen" role="dialog" aria-modal="true" aria-labelledby="entry-title" aria-describedby="entry-premise" hidden>
       <div class="panel">
         <p class="series">Elsewhere</p>
         <h1 id="entry-title">The Last Sunset</h1>
         <p id="entry-premise" class="premise">You are on the Moon, and Earth is about to cover the Sun.</p>
-        <button id="enter" type="button" disabled>Loading</button>
-        <p class="keys keys-mouse">WASD to walk. Mouse to look. Hold right-click to focus. Esc to pause.</p>
-        <p class="keys keys-touch">Left thumb drags to walk. Right thumb drags to look. Tap the top-right corner to pause.</p>
-        <div class="quality" role="radiogroup" aria-labelledby="entry-quality">
+        <button id="enter" type="button">Step Onto the Rim</button>
+        <p class="keys keys-mouse">WASD to walk. Shift to toggle run. T for eclipse pace. Mouse to look. Right-click to focus. Esc to pause.</p>
+        <p class="keys keys-touch">Left thumb to walk. Right thumb to look. Tap Run to toggle run, 1× for eclipse pace, the top-right corner to pause.</p>
+        <div class="choice quality" role="radiogroup" aria-labelledby="entry-quality">
           <span id="entry-quality">Quality</span>
-          <label><input type="radio" name="entry-quality" value="max" disabled /><span>Maximum (Native)</span></label>
-          <label><input type="radio" name="entry-quality" value="adaptive" disabled /><span>Adaptive</span></label>
+          <label><input type="radio" name="entry-quality" value="max" /><span>Maximum (Native)</span></label>
+          <label><input type="radio" name="entry-quality" value="adaptive" /><span>Adaptive</span></label>
         </div>
         <p id="entry-error" class="error" role="alert" hidden></p>
       </div>
@@ -39,10 +39,14 @@
           <button id="replay-eclipse" type="button" class="quiet">Watch Eclipse Again</button>
           <button id="restart" type="button" class="quiet">Restart</button>
         </div>
-        <div class="quality" role="radiogroup" aria-labelledby="pause-quality">
+        <!-- main.js adds one option for each of the pacePresets in src/config/experienceConfig.js. -->
+        <div id="pace-choice" class="choice" role="radiogroup" aria-labelledby="pause-pace">
+          <span id="pause-pace">Eclipse Pace</span>
+        </div>
+        <div class="choice quality" role="radiogroup" aria-labelledby="pause-quality">
           <span id="pause-quality">Quality</span>
-          <label><input type="radio" name="pause-quality" value="max" disabled /><span>Maximum (Native)</span></label>
-          <label><input type="radio" name="pause-quality" value="adaptive" disabled /><span>Adaptive</span></label>
+          <label><input type="radio" name="pause-quality" value="max" /><span>Maximum (Native)</span></label>
+          <label><input type="radio" name="pause-quality" value="adaptive" /><span>Adaptive</span></label>
         </div>
       </div>
     </div>
@@ -50,9 +54,34 @@
     <!-- Unseen during play. A tap in the top-right corner, or keyboard focus, reaches it. -->
     <button id="corner-pause" type="button" aria-label="Pause" hidden></button>
     <p id="touch-hint" aria-hidden="true" hidden><span>Walk</span><span>Look</span></p>
+
+    <!-- Mouse and keyboard: shown only while the run is on, or the eclipse pace is not 1×. -->
+    <p id="run-badge" class="badge" aria-hidden="true">Running · Shift</p>
+    <p id="pace-badge" class="badge" aria-hidden="true"></p>
+    <!-- Touch screens, during play. -->
+    <div id="touch-controls" hidden>
+      <button id="run-toggle" type="button" aria-pressed="false">Run</button>
+      <button id="pace-toggle" type="button">1×</button>
+    </div>
     <div id="veil" aria-hidden="true"></div>
 
-    <noscript>This scene needs JavaScript.</noscript>
+    <!-- Drawn before any script arrives. main.js names the stages, then hides it for good. -->
+    <div id="loader">
+      <div class="eclipse" aria-hidden="true">
+        <span class="corona"></span>
+        <span class="ring"></span>
+        <span class="disc"></span>
+      </div>
+      <p id="loader-stage" role="status">Preparing lunar sky…</p>
+      <div class="track" aria-hidden="true"><span id="loader-bar"></span></div>
+    </div>
+
+    <noscript>
+      <style>
+        #loader { display: none; }
+      </style>
+      This scene needs JavaScript.
+    </noscript>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

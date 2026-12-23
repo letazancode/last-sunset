@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { MOVEMENT } from '../config/experienceConfig.js';
 
 /**
  * First-person lunar walk.
@@ -9,21 +10,20 @@ import { Vector3 } from 'three';
  *   clampPosition(x, z) -> { x, z }
  *   onFootstep(pos, dir, foot, info)
  *
+ * Shift turns the run on and off. On a touch screen, a far pull on the walking thumb runs while it lasts.
  * Hold the right mouse button, Z or F to focus: a slow optical zoom on the far Earth.
  * On a touch screen, spread two fingers on the look side. The zoom eases out when one lifts.
  *
  * Angles are radians in here. Yaw 0 looks along -Z and grows to the left.
  */
 
-export const WALK_SPEED = 1.7;
-export const BRISK_SPEED = 2.8;
-export const EYE_HEIGHT = 1.68;
-export const MOON_GRAVITY = 1.62;
+export const WALK_SPEED = MOVEMENT.walkSpeed;
+export const BRISK_SPEED = MOVEMENT.runSpeed;
+export const EYE_HEIGHT = MOVEMENT.eyeHeight;
+export const MOON_GRAVITY = MOVEMENT.moonGravity;
 
-const HOP_HEIGHT = 0.42;
-const HOP_SPEED = Math.sqrt(2 * MOON_GRAVITY * HOP_HEIGHT);
-const WALK_STEP = 0.82; // metres between boot landings
-const BRISK_STEP = 1.22;
+const HOP_SPEED = Math.sqrt(2 * MOON_GRAVITY * MOVEMENT.hopHeight);
+const GROUND_FOLLOW = 14; // 1/s. How fast the body takes up a change in the ground.
 const HALF_STANCE = 0.12;
 const SETTLE_DEPTH = 0.025; // Metres the eye dips when a hop on level ground lands.
 const SETTLE_SECONDS = 0.22;
@@ -37,9 +37,9 @@ const MAX_LOOK_DELTA = 180; // Pixels in one event. More is a browser or touch-p
 const LOCK_SETTLE_MS = 50; // Browsers can report the cursor's own jump just after a lock.
 const LOCK_RETRY_MS = 1350; // Chrome refuses a new lock for 1.25 s after Esc.
 const STICK_RADIUS = 56;
-const STICK_BRISK = 92;
+const STICK_RUN = 92;
 
-export const FOCUS_ZOOM = 2.2;
+export const FOCUS_ZOOM = MOVEMENT.focusZoom;
 const FOCUS_RATE = 8; // Spring rate, 1/s. The view settles in about 0.7 s.
 const PINCH_RATE = 20; // The zoom stays close to the fingers.
 const PINCH_MIN_GAP = 60; // Pixels. Fingers that start closer than this would zoom too fast.
@@ -60,7 +60,7 @@ const AXIS_KEYS = {
   KeyD: ['right', 1], ArrowRight: ['right', 1],
   KeyA: ['right', -1], ArrowLeft: ['right', -1],
 };
-const BRISK_KEYS = ['ShiftLeft', 'ShiftRight'];
+const RUN_KEYS = ['ShiftLeft', 'ShiftRight'];
 const FOCUS_KEYS = ['KeyZ', 'KeyF'];
 
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -74,13 +74,15 @@ export class FirstPersonController {
    * @param {object} o.terrain Terrain sampler.
    * @param {() => void} [o.onExit] The visitor left (Esc or a lost pointer lock).
    * @param {(pos, dir, foot, info) => void} [o.onFootstep] Extra listener, for audio.
+   * @param {(running: boolean) => void} [o.onRunChange] The run went on or off.
    */
-  constructor({ camera, element, terrain, onExit = () => {}, onFootstep = () => {} }) {
+  constructor({ camera, element, terrain, onExit = () => {}, onFootstep = () => {}, onRunChange = () => {} }) {
     this.camera = camera;
     this.element = element;
     this.terrain = terrain;
     this.onExit = onExit;
     this.onFootstep = onFootstep;
+    this.onRunChange = onRunChange;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     this.active = false;
@@ -91,6 +93,7 @@ export class FirstPersonController {
     this.speed = 0;
     this.grounded = true;
     this.stepCount = 0;
+    this._running = false;
 
     this._yawTarget = 0;
     this._pitchTarget = 0;
@@ -149,6 +152,22 @@ export class FirstPersonController {
 
   get pointerLocked() {
     return this._locked;
+  }
+
+  /** The visitor's choice. It holds through a pause, a blur and a teleport, until setRunning() or Shift. */
+  get running() {
+    return this._running;
+  }
+
+  setRunning(running) {
+    const next = Boolean(running);
+    if (next === this._running) return;
+    this._running = next;
+    this.onRunChange(next);
+  }
+
+  toggleRunning() {
+    this.setRunning(!this._running);
   }
 
   /** Start to take input. Pass `lock` only from a mouse or keyboard gesture. */
@@ -285,10 +304,9 @@ export class FirstPersonController {
   _updateMove(dt) {
     let right = 0;
     let forward = 0;
-    let brisk = false;
+    let run = this._running;
     if (this.active) {
       ({ right, forward } = this._heldAxes());
-      brisk = BRISK_KEYS.some((code) => this._keys.has(code));
       if (this._stick) {
         const { dx, dy } = this._stick;
         const pull = Math.hypot(dx, dy);
@@ -296,7 +314,7 @@ export class FirstPersonController {
           const amount = Math.min(1, (pull - STICK_DEAD) / (STICK_RADIUS - STICK_DEAD));
           right += (dx / pull) * amount;
           forward -= (dy / pull) * amount;
-          brisk ||= pull > STICK_BRISK;
+          run ||= pull > STICK_RUN;
         }
       }
     }
@@ -307,7 +325,7 @@ export class FirstPersonController {
     }
 
     // A pressure suit walks backward slowly.
-    let top = brisk ? BRISK_SPEED : WALK_SPEED;
+    let top = run ? BRISK_SPEED : WALK_SPEED;
     if (forward < 0) top *= 0.75;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
@@ -330,9 +348,9 @@ export class FirstPersonController {
       }
     }
 
-    // Lunar inertia: slow to start, slower to stop, little control in a hop.
+    // Lunar inertia: a moment to start, a glide to stop, little control in a hop.
     const moving = wantX !== 0 || wantZ !== 0;
-    const k = damp(this.grounded ? (moving ? 4.2 : 5) : 0.7, dt);
+    const k = damp(this.grounded ? (moving ? 4.6 : 5.5) : 0.7, dt);
     this.velocity.x += (wantX - this.velocity.x) * k;
     this.velocity.z += (wantZ - this.velocity.z) * k;
     if (!moving && this.grounded && Math.hypot(this.velocity.x, this.velocity.z) < 0.02) this.velocity.set(0, 0, 0);
@@ -364,13 +382,16 @@ export class FirstPersonController {
     this._hopQueued = false;
 
     if (this.grounded) {
-      this.position.y += (ground - this.position.y) * damp(14, dt);
+      this.position.y += (ground - this.position.y) * damp(GROUND_FOLLOW, dt);
     } else {
       this.position.y += this._verticalSpeed * dt - 0.5 * MOON_GRAVITY * dt * dt;
       this._verticalSpeed -= MOON_GRAVITY * dt;
-      if (this._verticalSpeed < 0 && this.position.y <= ground) {
-        const impact = -this._verticalSpeed;
-        this.position.y = ground;
+      const under = ground - this.position.y;
+      if (under >= 0 && this._verticalSpeed >= 0) {
+        // A run uphill can climb faster than the hop. The ground then lifts the boots, so the eye never goes under it.
+        this.position.y += under * damp(GROUND_FOLLOW, dt);
+      } else if (under >= 0) {
+        const impact = -this._verticalSpeed; // The ground follow takes up the last centimetres, with no jump.
         this.grounded = true;
         this._verticalSpeed = 0;
         this._settleDepth = SETTLE_DEPTH * Math.min(1.5, impact / HOP_SPEED);
@@ -382,9 +403,11 @@ export class FirstPersonController {
   }
 
   _updateStride(dt) {
-    const pace = clamp((this.speed - WALK_SPEED) / (BRISK_SPEED - WALK_SPEED), 0, 1);
+    const pace = clamp((this.speed - WALK_SPEED) / Math.max(BRISK_SPEED - WALK_SPEED, 0.01), 0, 1);
     if (this.grounded && this.speed > 0.12) {
-      this._stride += (this.speed * dt) / (WALK_STEP + (BRISK_STEP - WALK_STEP) * pace);
+      const { walkStepMeters, runStepMeters, maxStepsPerSecond } = MOVEMENT;
+      const step = walkStepMeters + (runStepMeters - walkStepMeters) * pace;
+      this._stride += Math.min(this.speed / step, maxStepsPerSecond) * dt;
       if (this._stride >= 1) {
         this._stride %= 1;
         // At most 0.84. The sound takes more than 0.85 as a two-boot landing.
@@ -396,7 +419,7 @@ export class FirstPersonController {
       this._stride = 0.5;
     }
     const weight = this.grounded ? Math.min(1, this.speed / WALK_SPEED) : 0;
-    this._bob += (weight * (1 + 0.6 * pace) - this._bob) * damp(6, dt);
+    this._bob += (weight * (1 + 0.35 * pace) - this._bob) * damp(6, dt);
   }
 
   _land(intensity, both = false) {
@@ -619,17 +642,18 @@ export class FirstPersonController {
       if (!e.repeat) this._acted = true;
       if (!e.repeat) this._keys.add(e.code); // After a teleport or blur, focus needs a new press.
       e.preventDefault();
-    } else if (AXIS_KEYS[e.code] || BRISK_KEYS.includes(e.code)) {
+    } else if (RUN_KEYS.includes(e.code)) {
+      if (!e.repeat) this.toggleRunning();
+      e.preventDefault();
+    } else if (AXIS_KEYS[e.code]) {
       this._keys.add(e.code);
-      if (AXIS_KEYS[e.code]) this._acted = true; // A tap can be over before the next frame.
+      this._acted = true; // A tap can be over before the next frame.
       e.preventDefault();
     }
   };
 
   _onKeyUp = (e) => {
     this._keys.delete(e.code);
-    // With both Shift keys down, Windows reports only one release.
-    if (BRISK_KEYS.includes(e.code) && !e.shiftKey) for (const code of BRISK_KEYS) this._keys.delete(code);
   };
 
   _onPointerDown = (e) => {

@@ -8,16 +8,16 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { VacuumAudio } from './audio/vacuumAudio.js';
+import { ECLIPSE_TIMING } from './config/experienceConfig.js';
 import { FirstPersonController } from './controls/firstPersonController.js';
 import { AdaptiveResolution } from './core/adaptiveResolution.js';
 import { AWAKENING_DURATION, Awakening, createAwakeningPass } from './core/awakeningIntro.js';
 import { FallbackSky } from './sky/skyContract.js';
-import { EclipsePacer, EclipseState } from './state/eclipseState.js';
+import { easeTimePace, EclipsePacer, EclipseState } from './state/eclipseState.js';
 import { FallbackWorld, REQUIRED_WORLD_METHODS } from './world/terrainContract.js';
 
 const DEG = Math.PI / 180;
 const MAX_STEP = 0.05;
-const REPLAY_T = 0.08; // Clean grazing sunlight, a short wait before the light starts to go.
 // A tall screen is narrow, so it starts between the Hero Massif and Earth, and lower, for more ground and less empty sky.
 const PORTRAIT = { aspect: 0.85, yaw: -2, pitch: -3.5 };
 const STEEP = { from: Math.cos(12 * DEG), full: Math.cos(32 * DEG) }; // Ground slope that a step begins to sound heavy on.
@@ -37,10 +37,16 @@ const QUALITY_MODES = ['max', 'adaptive'];
 const QUALITY_KEY = 'last-sunset.quality';
 const MAX_SHADOW_SIZE = 4096;
 
+const LOADER_FADE_MS = 360; // The same time as #loader in style.css.
+const PACE_NOTICE_MS = 2200; // How long the return to 1x stays on screen.
+
 const $ = (id) => document.getElementById(id);
 const ui = {
   canvas: $('view'), entry: $('entry'), enter: $('enter'), error: $('entry-error'), pause: $('pause'),
   resume: $('resume'), replay: $('replay-eclipse'), restart: $('restart'), corner: $('corner-pause'), hint: $('touch-hint'), veil: $('veil'),
+  loader: $('loader'), loaderBar: $('loader-bar'), loaderStage: $('loader-stage'),
+  runBadge: $('run-badge'), paceBadge: $('pace-badge'), touchControls: $('touch-controls'), runToggle: $('run-toggle'),
+  paceToggle: $('pace-toggle'), paceChoice: $('pace-choice'),
   quality: [...document.querySelectorAll('.quality input')], // The same two options in both dialogs.
 };
 
@@ -53,6 +59,36 @@ const number = (key, fallback) => {
   return Number.isFinite(value) ? value : fallback;
 };
 const flag = (key) => params.has(key) && !['0', 'false', 'no'].includes(params.get(key));
+
+// --- Loader
+
+/** Let the page draw. A hidden tab draws no frames, so a timer goes on there. */
+const nextFrame = () => new Promise((resolve) => {
+  requestAnimationFrame(resolve);
+  setTimeout(resolve, 100);
+});
+
+/**
+ * Name the stage that starts now, and send the bar toward `target`, 0 to 1. The bar is a CSS transition of `seconds`
+ * that eases out, so the browser keeps it in smooth motion while this thread is busy. The next stage picks it up from
+ * wherever it is, and it never runs back.
+ */
+async function loadStage(label, target, seconds) {
+  ui.loaderStage.textContent = label;
+  ui.loaderBar.style.transitionDuration = `${seconds}s`;
+  ui.loaderBar.style.transform = `scaleX(${target})`;
+  await nextFrame();
+  await nextFrame(); // The first call runs just before the new words are drawn, the second just after.
+}
+
+/** Fade to the entry screen. `hidden` then takes the loader out of the page, and its animations with it. */
+async function revealScene() {
+  ui.loaderBar.style.transitionDuration = '0.25s';
+  ui.loaderBar.style.transform = 'scaleX(1)';
+  ui.loader.classList.add('done');
+  await new Promise((resolve) => setTimeout(resolve, LOADER_FADE_MS));
+  ui.loader.hidden = true;
+}
 
 // --- Quality choice. Storage can throw in a private window.
 
@@ -259,6 +295,7 @@ function estimateTextureMB(renderer, scene, targets) {
 // --- App
 
 async function boot() {
+  await loadStage('Preparing lunar sky\u2026', 0.24, 1.5);
   const renderer = createRenderer();
   const limits = readLimits(renderer);
   const scene = new Scene();
@@ -275,7 +312,9 @@ async function boot() {
     loadClass(skyFiles, 'EclipseSky', FallbackSky),
   ]);
   const context = { scene, renderer, camera, state };
+  await loadStage('Sculpting crater basin & boulders\u2026', 0.72, 6);
   const world = new World(context);
+  await nextFrame();
   const sky = new Sky(context);
   await Promise.all([world.init?.(), sky.init?.()]);
   for (const method of REQUIRED_WORLD_METHODS) {
@@ -291,6 +330,7 @@ async function boot() {
     onExit: () => pause(),
     onFootstep: (pos, dir, foot, info) =>
       audio.playFootstep(info.intensity, world.getSurfaceAt?.(pos.x, pos.z) ?? 'regolith', foot, info.hop, steepness(pos)),
+    onRunChange: () => updateHud(),
   });
   /** Read the screen shape each time: a phone may turn before Restart. The URL wins over both views. */
   function toSpawn() {
@@ -310,7 +350,10 @@ async function boot() {
     controller,
     pass: eyes,
     onRise: () => audio.playWakeShift(),
-    onEnd: () => showHint(),
+    onEnd: () => {
+      showHint();
+      updateHud();
+    },
   });
   let fresh = true; // Nobody has entered or moved the visitor yet, so Enter wakes them.
 
@@ -402,13 +445,17 @@ async function boot() {
   const intervals = new Float32Array(240);
   let intervalCount = 0;
 
+  let timePace = ECLIPSE_TIMING.defaultPace; // The visitor's choice.
+  let paceInUse = timePace; // Eases to the choice, so the Sun never lurches.
+
   function simulate(dt) {
     elapsed += dt;
     if (mode === 'playing') {
       controller.update(dt);
       awakening.update(dt);
       // The clock creeps at the pace of the cleft all through the Awakening, so it has no jump at the handover.
-      state.update(dt, pacer.update(dt, state.t, controller.position, controller.speed));
+      paceInUse = easeTimePace(paceInUse, timePace, dt);
+      state.update(dt, pacer.update(dt, state.t, controller.position, controller.speed) * paceInUse);
     }
     camera.updateMatrixWorld();
     world.update?.(dt, elapsed, state, camera);
@@ -452,6 +499,62 @@ async function boot() {
     hintTimer = setTimeout(() => (ui.hint.hidden = true), 4300);
   }
 
+  // --- Run and Time Pace on screen. On foot at 1x, a mouse and keyboard visitor sees nothing.
+
+  const paceLabel = (pace) => `${pace}\u00d7`;
+  let paceNotice = 0; // The timer of the short notice that the pace is back at 1x.
+
+  function updateHud() {
+    const live = mode === 'playing' && !awakening.active;
+    const touch = matchMedia('(any-pointer: coarse)').matches;
+    ui.runBadge.classList.toggle('on', live && !touch && controller.running);
+    ui.paceBadge.classList.toggle('on', live && !touch && (timePace !== 1 || paceNotice !== 0));
+    ui.touchControls.hidden = !live || !touch;
+    ui.runToggle.setAttribute('aria-pressed', String(controller.running));
+  }
+
+  function setPaceNotice(on) {
+    clearTimeout(paceNotice);
+    paceNotice = on ? setTimeout(() => {
+      paceNotice = 0;
+      updateHud();
+    }, PACE_NOTICE_MS) : 0;
+  }
+
+  /** One of the presets. Any other value changes nothing. */
+  function setTimePace(next) {
+    if (!ECLIPSE_TIMING.pacePresets.includes(next) || next === timePace) return timePace;
+    timePace = next;
+    if (mode !== 'playing') paceInUse = next; // The clock stands still, so there is nothing to ease.
+    setPaceNotice(next === 1 && mode === 'playing');
+    showTimePace();
+    return timePace;
+  }
+
+  function showTimePace() {
+    // The badge keeps its last words while it fades out.
+    ui.paceBadge.textContent = `Eclipse ${paceLabel(timePace)} \u00b7 T`;
+    ui.paceToggle.textContent = paceLabel(timePace);
+    ui.paceToggle.setAttribute('aria-label', `Eclipse pace ${paceLabel(timePace)}`);
+    for (const input of ui.paceChoice.querySelectorAll('input')) input.checked = Number(input.value) === timePace;
+    updateHud();
+  }
+
+  function cycleTimePace() {
+    const { pacePresets } = ECLIPSE_TIMING;
+    setTimePace(pacePresets[(pacePresets.indexOf(timePace) + 1) % pacePresets.length]);
+  }
+
+  // The pause menu offers exactly the presets of experienceConfig.js.
+  for (const pace of ECLIPSE_TIMING.pacePresets) {
+    const label = document.createElement('label');
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'pause-pace', value: String(pace) });
+    const text = Object.assign(document.createElement('span'), { textContent: paceLabel(pace) });
+    input.addEventListener('change', () => setTimePace(pace));
+    label.append(input, text);
+    ui.paceChoice.append(label);
+  }
+
   function show(next) {
     mode = next;
     document.body.dataset.mode = next;
@@ -460,6 +563,7 @@ async function boot() {
     ui.corner.hidden = next !== 'playing' || !matchMedia('(any-pointer: coarse)').matches;
     audio.setActive(next === 'playing');
     resolution.reset();
+    updateHud();
   }
 
   /** `intro: false` starts a fresh visit on foot. After the first play, only restart() brings the Awakening back. */
@@ -470,6 +574,7 @@ async function boot() {
     ui.canvas.focus({ preventScroll: true });
     if (intro && fresh && !skipIntro && !awakening.held) awakening.start();
     fresh = false;
+    updateHud(); // The Awakening may have begun.
     hintWaits ||= touch && hint;
     if (!awakening.active) showHint();
   }
@@ -497,13 +602,15 @@ async function boot() {
     pacer.restart();
     world.reset?.();
     toSpawn();
+    controller.setRunning(false);
     if (skipIntro) awakening.end();
     else awakening.start();
+    updateHud();
   }, options);
 
   /** The visitor keeps their place, their view and their bootprints. */
   const replayEclipse = (options) => playBehindVeil(() => {
-    state.setTime(REPLAY_T);
+    state.setTime(ECLIPSE_TIMING.replayTime);
     pacer.replay();
     awakening.end(); // For a visitor who paused before they stood up.
   }, options);
@@ -514,13 +621,33 @@ async function boot() {
   ui.replay.addEventListener('click', (e) => replayEclipse({ touch: byTouch(e) }));
   ui.restart.addEventListener('click', (e) => restart({ touch: byTouch(e) }));
   ui.corner.addEventListener('click', pause);
+
+  /** A tap counts at once, also while the other thumb walks: a browser sends no click for a second finger. */
+  function onTap(button, act) {
+    button.addEventListener('touchstart', (e) => {
+      e.preventDefault(); // No click follows, so one tap never acts twice.
+      act();
+    }, { passive: false });
+    button.addEventListener('click', act); // A mouse, a pen or the keyboard.
+  }
+  onTap(ui.runToggle, () => controller.toggleRunning());
+  onTap(ui.paceToggle, cycleTimePace);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (mode !== 'playing' || awakening.active) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    cycleTimePace();
+  });
   for (const input of ui.quality) {
     input.addEventListener('change', () => saveQuality(setQualityMode(input.value)));
   }
   ui.pause.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return; // Keep focus inside the dialog.
     e.preventDefault();
-    const stops = [ui.resume, ui.replay, ui.restart, ui.pause.querySelector('.quality input:checked')];
+    const stops = [
+      ui.resume, ui.replay, ui.restart, ui.paceChoice.querySelector('input:checked'), ui.pause.querySelector('.quality input:checked'),
+    ];
     const at = stops.indexOf(document.activeElement);
     stops[at < 0 ? 0 : (at + (e.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
   });
@@ -607,6 +734,7 @@ async function boot() {
     setIntroTime(seconds) {
       if (seconds === null || seconds >= AWAKENING_DURATION) awakening.end();
       else if (Number.isFinite(seconds) && seconds >= 0) awakening.hold(seconds);
+      updateHud();
       render();
       return api.getState();
     },
@@ -617,10 +745,20 @@ async function boot() {
       render();
       return applied;
     },
+    /** 1, 3 or 6 times the eclipse speed (pacePresets). Another value changes nothing. Returns the pace in force. */
+    setTimePace: (mult) => setTimePace(mult),
+    /** The same as Shift. Returns the choice in force. */
+    setRunning(running) {
+      controller.setRunning(running);
+      return controller.running;
+    },
     getState: () => ({
       ...state.snapshot(),
-      /** Eclipse seconds per real second. It eases with the visitor's place, and is 1 in the payoff. */
-      paceRate: pacer.rate,
+      /** Eclipse seconds per real second. It eases with the visitor's place, and is the Time Pace in the payoff. */
+      paceRate: pacer.rate * paceInUse,
+      /** The visitor's choice, 1 by default. */
+      timePace,
+      running: controller.running,
       hasReachedRim: pacer.reachedRim,
       mode,
       pointerLocked: controller.pointerLocked,
@@ -654,26 +792,35 @@ async function boot() {
   };
   window.__LAST_SUNSET__ = api;
 
+  await loadStage('Compiling shaders\u2026', 0.9, 3);
   simulate(0);
   lights.update(state, controller.position, controller.yaw);
   await renderer.compileAsync(scene, camera);
+  await loadStage('Warming first frame\u2026', 0.97, 1);
   eyes.enabled = !skipIntro; // Wide open, it changes no pixel. Its shader compiles now, not in the first blink.
   render();
   eyes.enabled = false;
   eyes.release();
   renderer.setAnimationLoop(frame);
 
-  ui.enter.textContent = 'Step Onto the Rim';
-  ui.enter.disabled = false;
-  for (const input of ui.quality) input.disabled = false;
-  show('entry');
-  api.ready = true;
-  if (flag('autostart')) play({ lock: false, intro: false }); // Skip the menu and the Awakening, and walk at once.
+  showTimePace();
+  show('entry'); // Under the loader.
+  if (flag('autostart')) {
+    ui.loader.hidden = true;
+    api.ready = true;
+    play({ lock: false, intro: false }); // Skip the menu and the Awakening, and walk at once.
+    return;
+  }
+  await nextFrame(); // The first lunar frame is on screen before the loader lets it through.
+  await revealScene();
+  api.ready = true; // A still taken from here on has no loader in it.
 }
 
 boot().catch((error) => {
   console.error(error);
   const webgl = document.createElement('canvas').getContext('webgl2');
+  ui.loader.hidden = true;
+  ui.entry.hidden = false;
   ui.enter.hidden = true;
   for (const group of document.querySelectorAll('.quality')) group.hidden = true;
   ui.error.textContent = webgl ? 'The scene did not load. Reload the page.' : 'This browser has WebGL 2 off. Turn it on, or use another browser.';

@@ -1,5 +1,5 @@
 import {
-  BOULDERS, CASCADE, COBBLES, LIGHT_AZIMUTH, NEAR, SIDE_PATH, SLABS, albedoShift, clamp, hash, noise, rng, slabTop, smooth, terrainHeight, walkDistance,
+  BOULDERS, CASCADE, COBBLES, LIGHT_AZIMUTH, NEAR, SIDE_PATH, SLABS, albedoShift, clamp, hash, noise, pose, rng, slabTop, smooth, terrainHeight, walkDistance, walkLimits,
 } from './terrainMath.js';
 
 /**
@@ -922,29 +922,6 @@ function merge(out, name, rocks) {
 
 // --- Seating
 
-/** Column-major matrix of a stretched rock: scale, turn, then lean. */
-function pose(b, y) {
-  const ca = Math.cos(b.lean);
-  const sa = Math.sin(b.lean);
-  const c = Math.cos(b.tilt);
-  const s = Math.sin(b.tilt);
-  const k = 1 - c;
-  const cy = Math.cos(b.yaw);
-  const sy = Math.sin(b.yaw);
-  const r = [[c + k * ca * ca, -s * sa, k * ca * sa], [s * sa, c, -s * ca], [k * ca * sa, s * ca, c + k * sa * sa]];
-  const m = new Float64Array(16);
-  for (let i = 0; i < 3; i++) {
-    m[i] = (r[i][0] * cy - r[i][2] * sy) * b.r * b.sx;
-    m[4 + i] = r[i][1] * b.r * b.sy;
-    m[8 + i] = (r[i][0] * sy + r[i][2] * cy) * b.r * b.sz;
-  }
-  m[12] = b.x;
-  m[13] = y;
-  m[14] = b.z;
-  m[15] = 1;
-  return m;
-}
-
 /** Lowest ground under a rock, so no side of it hangs over a slope. */
 function lowestGround(ground, x, z, r) {
   let y = ground(x, z);
@@ -1041,7 +1018,7 @@ function scatter(ground) {
   };
   for (const [x0, x1, z0, z1, tries] of FIELDS) {
     const rocks = [...BOULDERS, ...COBBLES].filter((b) => b.x > x0 - 2 && b.x < x1 + 2 && b.z > z0 - 2 && b.z < z1 + 2);
-    const large = rocks.filter((b) => b.r > 0.36);
+    const large = rocks.filter((b) => b.r > 0.36 && !b.edge); // The clasts were there before the rocks at the end of the walk.
     const slabs = SLABS.filter((s) => s.x > x0 - s.a - s.b && s.x < x1 + s.a + s.b && s.z > z0 - s.a - s.b && s.z < z1 + s.a + s.b);
     for (let i = 0; i < tries; i++) {
       let x = x0 + (x1 - x0) * r();
@@ -1370,7 +1347,7 @@ export function bakeRocks(ground) {
   });
   // The ground already holds the dust skirt of a large rock, so the rock sits low in it.
   const low = (b) => (b.r > 0.36 ? 0.13 : 0.36);
-  const close = (b) => walkDistance(b.x, b.z) < 2.4 + 2.2 * b.r;
+  const close = (b) => walkDistance(b.x, b.z, walkLimits()) < 2.4 + 2.2 * b.r;
   const outer = [];
   const stones = [];
   forms.forEach((form, s) => {

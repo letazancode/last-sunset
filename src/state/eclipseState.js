@@ -1,4 +1,5 @@
 import { Color, SRGBColorSpace, Vector3 } from 'three';
+import { ECLIPSE_TIMING } from '../config/experienceConfig.js';
 
 /**
  * EclipseState: the one clock and light model for the scene.
@@ -19,7 +20,7 @@ import { Color, SRGBColorSpace, Vector3 } from 'three';
  *              write D / exposure (see src/sky/skyContract.js).
  */
 
-export const DURATION_SECONDS = 165;
+export const DURATION_SECONDS = ECLIPSE_TIMING.durationSeconds;
 export const EARTH_RADIUS_DEG = 0.99;
 export const SUN_RADIUS_DEG = 0.2665;
 /** Right of -Z, toward +X. */
@@ -160,7 +161,7 @@ export class EclipsePacer {
     this.#fixed = fixed;
   }
 
-  /** Call once a step, before EclipseState.update(dt, rate). */
+  /** Call once a step, before EclipseState.update(). */
   update(dt, t, position, speed) {
     this.reachedRim ||= position.z <= RIM_Z;
     const wanted = this.#fixed ? 1 : wantedPace(t, position, speed, this);
@@ -184,6 +185,16 @@ export class EclipsePacer {
     this.replaying = true;
     this.#fresh = false;
   }
+}
+
+// --- Time Pace: the visitor's own choice of speed, on top of the pacer.
+
+const TIME_PACE_SECONDS = 0.35;
+
+/** One step of the pace in use toward the pace that the visitor chose. It ends exactly on the choice. */
+export function easeTimePace(now, chosen, dt) {
+  const next = chosen + (now - chosen) * Math.exp(-dt / TIME_PACE_SECONDS);
+  return Math.abs(next - chosen) < 0.01 ? chosen : next;
 }
 
 export class EclipseState {
@@ -221,7 +232,7 @@ export class EclipseState {
     this.setTime(t);
   }
 
-  /** Advance by real seconds times `rate` (see EclipsePacer). The clock holds at t = 1 in quiet totality. */
+  /** Advance by real seconds times `rate` (EclipsePacer times the Time Pace). The clock holds at t = 1 in quiet totality. */
   update(dt, rate = 1) {
     if (!this.#paused && this.#t < 1) this.setTime(this.#t + (dt * rate) / this.duration);
   }
